@@ -22,45 +22,47 @@ async function getBundle() {
   return bundleLocation;
 }
 
-app.post('/render', async (req, res) => {
-  try {
-    const { scenes } = req.body;
-    if (!scenes || !Array.isArray(scenes) || scenes.length === 0) {
-      return res.status(400).json({ error: 'Массив scenes пустой' });
-    }
-
-    const serveUrl = await getBundle();
-    const inputProps = { scenes };
-
-    const composition = await selectComposition({
-      serveUrl,
-      id: 'Documentary',
-      inputProps,
-    });
-
-    const fileName = `video_${Date.now()}.mp4`;
-    const outputLocation = path.join(outDir, fileName);
-
-    await renderMedia({
-      composition,
-      serveUrl,
-      codec: 'h264',
-      outputLocation,
-      inputProps,
-      chromiumOptions: {
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-      },
-    });
-
-    const protocol = req.headers['x-forwarded-proto'] || req.protocol;
-    const host = req.get('host');
-    const videoUrl = `${protocol}://${host}/videos/${fileName}`;
-
-    res.json({ status: 'done', videoUrl });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: err.message });
+app.post('/render', (req, res) => {
+  const { scenes } = req.body;
+  if (!scenes || !Array.isArray(scenes) || scenes.length === 0) {
+    return res.status(400).json({ error: 'Массив scenes пустой' });
   }
+
+  const fileName = `video_${Date.now()}.mp4`;
+  const outputLocation = path.join(outDir, fileName);
+  const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+  const host = req.get('host');
+  const videoUrl = `${protocol}://${host}/videos/${fileName}`;
+
+  res.json({ status: 'rendering', videoUrl });
+
+  (async () => {
+    try {
+      console.log(`Start rendering ${fileName}...`);
+      const serveUrl = await getBundle();
+      const inputProps = { scenes };
+
+      const composition = await selectComposition({
+        serveUrl,
+        id: 'Documentary',
+        inputProps,
+      });
+
+      await renderMedia({
+        composition,
+        serveUrl,
+        codec: 'h264',
+        outputLocation,
+        inputProps,
+        chromiumOptions: {
+          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+        },
+      });
+      console.log(`Finished rendering ${fileName}!`);
+    } catch (err) {
+      console.error(`Error rendering ${fileName}:`, err);
+    }
+  })();
 });
 
 app.get('/', (req, res) => res.send('Remotion Render Server is running!'));
