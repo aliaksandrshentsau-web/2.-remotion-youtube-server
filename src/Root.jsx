@@ -19,12 +19,21 @@ const SceneItem = ({ scene, index }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
 
+  // Плавный кинематографичный наезд или отъезд камеры (без резких скачков)
   const isEven = index % 2 === 0;
   const scale = interpolate(
     frame,
     [0, durationInFrames],
-    isEven ? [1, 1.08] : [1.08, 1],
+    isEven ? [1.0, 1.07] : [1.07, 1.0],
     { extrapolateRight: 'clamp' }
+  );
+
+  // Мягкое проявление и затухание кадра (6 кадров = 0.2 сек)
+  const opacity = interpolate(
+    frame,
+    [0, 6, Math.max(7, durationInFrames - 6), durationInFrames],
+    [0.35, 1, 1, 0.35],
+    { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' }
   );
 
   return (
@@ -33,24 +42,26 @@ const SceneItem = ({ scene, index }) => {
         style={{
           width: '100%',
           height: '100%',
+          opacity,
           transform: `scale(${scale})`,
           transformOrigin: 'center center',
         }}
       >
-        <Loop durationInFrames={scene.videoDurationInFrames}>
-          <OffthreadVideo
-            src={scene.videoUrl}
-            muted
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              filter: 'contrast(1.06) saturate(0.92)',
-            }}
-          />
-        </Loop>
+        <OffthreadVideo
+          src={scene.videoUrl}
+          startFrom={scene.startFromFrame}
+          playbackRate={scene.playbackRate}
+          muted
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            filter: 'contrast(1.06) saturate(0.92)',
+          }}
+        />
       </div>
 
+      {/* Кинематографичная виньетка по краям */}
       <AbsoluteFill
         style={{
           background:
@@ -96,7 +107,7 @@ export const RemotionRoot = () => {
       defaultProps={{ scenes: [], totalFrames: 300, bgMusicFrames: 0 }}
       calculateMetadata={async ({ props }) => {
         const enrichedScenes = await Promise.all(
-          props.scenes.map(async (scene) => {
+          props.scenes.map(async (scene, idx) => {
             const [audioSec, videoMeta] = await Promise.all([
               getAudioDurationInSeconds(scene.audioUrl),
               getVideoMetadata(scene.videoUrl),
@@ -106,7 +117,25 @@ export const RemotionRoot = () => {
               30,
               Math.floor(videoMeta.durationInSeconds * FPS)
             );
-            return { ...scene, durationInFrames, videoDurationInFrames };
+
+            // Если видео короче озвучки (например, 5-сек AI клип), плавно замедляем его вместо повтора
+            const playbackRate =
+              videoDurationInFrames < durationInFrames
+                ? Math.max(0.55, videoDurationInFrames / durationInFrames)
+                : 1;
+
+            // Если это длинный сток с Pixabay, смещаем старт, чтобы не брать всегда скучную 0-ю секунду
+            const availableOffset = Math.max(0, videoDurationInFrames - durationInFrames - 15);
+            const startFromFrame =
+              availableOffset > 30 ? Math.min(availableOffset, ((idx * 47) % availableOffset)) : 0;
+
+            return {
+              ...scene,
+              durationInFrames,
+              videoDurationInFrames,
+              playbackRate,
+              startFromFrame,
+            };
           })
         );
 
