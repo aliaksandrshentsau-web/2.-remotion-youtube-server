@@ -54,8 +54,15 @@ app.post('/render', (req, res) => {
         codec: 'h264',
         outputLocation,
         inputProps,
+        concurrency: 2,
+        offthreadVideoCacheSizeInBytes: 128 * 1024 * 1024,
         chromiumOptions: {
-          args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+          args: [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-gpu',
+          ],
         },
       });
       console.log(`Finished rendering ${fileName}!`);
