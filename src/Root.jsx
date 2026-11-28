@@ -1,6 +1,6 @@
 import React from 'react';
-import { Composition, Series, OffthreadVideo, Audio, AbsoluteFill } from 'remotion';
-import { getAudioDurationInSeconds } from '@remotion/media-utils';
+import { Composition, Series, OffthreadVideo, Audio, AbsoluteFill, Loop } from 'remotion';
+import { getAudioDurationInSeconds, getVideoMetadata } from '@remotion/media-utils';
 
 const FPS = 30;
 
@@ -11,11 +11,13 @@ export const DocumentaryVideo = ({ scenes }) => {
         {scenes.map((scene, index) => (
           <Series.Sequence key={index} durationInFrames={scene.durationInFrames}>
             <AbsoluteFill>
-              <OffthreadVideo
-                src={scene.videoUrl}
-                muted
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
+              <Loop durationInFrames={scene.videoDurationInFrames}>
+                <OffthreadVideo
+                  src={scene.videoUrl}
+                  muted
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              </Loop>
               <Audio src={scene.audioUrl} />
             </AbsoluteFill>
           </Series.Sequence>
@@ -38,9 +40,13 @@ export const RemotionRoot = () => {
       calculateMetadata={async ({ props }) => {
         const enrichedScenes = await Promise.all(
           props.scenes.map(async (scene) => {
-            const audioSec = await getAudioDurationInSeconds(scene.audioUrl);
+            const [audioSec, videoMeta] = await Promise.all([
+              getAudioDurationInSeconds(scene.audioUrl),
+              getVideoMetadata(scene.videoUrl),
+            ]);
             const durationInFrames = Math.max(30, Math.ceil(audioSec * FPS));
-            return { ...scene, durationInFrames };
+            const videoDurationInFrames = Math.max(30, Math.floor(videoMeta.durationInSeconds * FPS));
+            return { ...scene, durationInFrames, videoDurationInFrames };
           })
         );
         const totalFrames = enrichedScenes.reduce((acc, s) => acc + s.durationInFrames, 0);
